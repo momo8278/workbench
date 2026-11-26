@@ -238,6 +238,14 @@ table.rpt tr.sum td{font-weight:700;border-top:1px solid var(--line);background:
 .cal-hint{font-size:11.5px;color:var(--ink-3);margin-right:8px;align-self:center}
 .cal-wd{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-bottom:5px}
 .cal-wd>div{font-size:12px;color:var(--ink-3);text-align:center;font-weight:600;padding:2px 0;min-width:0}
+.day-prj{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;min-height:26px}
+.day-prj-t{font-weight:700;color:var(--ink-2);white-space:nowrap}
+.day-prj-chips{display:inline-flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+.daychip{display:inline-block;font-size:11.5px;background:var(--blue-soft);color:var(--blue);border-radius:12px;padding:2px 9px;font-weight:600}
+.day-empty{color:var(--ink-3)}
+.cel{position:relative}
+.cel .pdot{position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--amber)}
+.cel.sel{border-color:var(--blue)!important;box-shadow:0 0 0 1.5px var(--blue-soft)}
 .cal{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:5px}
 .cel{
   min-height:0;min-width:0;border:1px solid var(--line-soft);border-radius:var(--radius-sm);padding:7px;
@@ -504,11 +512,16 @@ table.rpt tr.sum td{font-weight:700;border-top:1px solid var(--line);background:
         <div class="cal-hd">
           <div class="mo" id="calMo"></div>
           <div class="nav">
-            <span class="cal-hint">點日期可新增行程</span>
+            <span class="cal-hint">點日期看當天推進的專案</span>
             <button class="btn sm" id="calPrev">←</button>
             <button class="btn sm" id="calToday">本月</button>
             <button class="btn sm" id="calNext">→</button>
           </div>
+        </div>
+        <div class="day-prj">
+          <span class="day-prj-t" id="dayTitle">今天推進的專案</span>
+          <span class="day-prj-chips" id="dayBody"></span>
+          <button class="btn sm" id="btnDayAddEv" style="margin-left:auto">＋ 當天新增行程</button>
         </div>
         <div class="cal-wd"><div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div></div>
         <div class="cal" id="calGrid"></div>
@@ -1320,6 +1333,21 @@ document.getElementById('amText').addEventListener('keydown', e => { if (e.key =
 document.getElementById('addModal').addEventListener('click', e => { if (e.target.id === 'addModal') closeAdd(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('addModal').hidden) closeAdd(); });
 
+let selDay = null;
+function prjDatesSet(){ const s = new Set(); for (const p of (MD_PROJECTS||[])) for (const l of (p.logs||[])) if (l.date) s.add(l.date); return s; }
+function prjOn(ds){ const out = []; for (const p of (MD_PROJECTS||[])) for (const l of (p.logs||[])) if (l.date === ds) out.push({ name:p.name, text:l.text }); return out; }
+function selectDay(ds){
+  selDay = ds;
+  document.querySelectorAll('#calGrid .cel[data-d]').forEach(c => c.classList.toggle('sel', c.dataset.d === ds));
+  const m = Number(ds.slice(5,7)), d = Number(ds.slice(8,10));
+  const el = document.getElementById('dayTitle');
+  if (el) el.textContent = (ds === todayISO() ? '今天' : `${m}/${d}`) + ' 推進的專案';
+  const list = prjOn(ds);
+  const body = document.getElementById('dayBody');
+  if (body) body.innerHTML = list.length
+    ? list.map(p => `<span class="daychip" title="${esc(p.text||'')}">${esc(p.name)}</span>`).join('')
+    : '<span class="day-empty">這天沒有專案進度紀錄</span>';
+}
 function renderCal(){
   const first = new Date(calY, calM, 1);
   const lastDay = new Date(calY, calM+1, 0).getDate();
@@ -1334,6 +1362,7 @@ function renderCal(){
     if (t.due) (byDate[t.due] = byDate[t.due] || []).push({ t:t.text, cat:t.cat, todo:true, done:t.done });
   }
 
+  const prjSet = prjDatesSet();
   let html = '';
   for (let i = 0; i < lead; i++) html += '<div class="cel pad"></div>';
   for (let d = 1; d <= lastDay; d++){
@@ -1341,7 +1370,7 @@ function renderCal(){
     const items = (byDate[ds] || []).slice().sort((a,b) => (a.time||'').localeCompare(b.time||''));
     const isToday = ds === todayISO();
     html += `<div class="cel ${isToday ? 'today' : ''}" data-d="${ds}">
-      <div class="dn">${d}</div>
+      <div class="dn">${d}</div>${prjSet.has(ds) ? '<span class="pdot" title="有專案進度"></span>' : ''}
       ${items.slice(0,3).map(x => {
         const c = CAT[x.cat] || CAT.work;
         return `<div class="ev ${x.todo ? 't' : c.cls}${x.done ? ' done' : ''}" title="${esc(x.t)}">${x.done ? '✓ ' : (x.todo ? '待 ' : '')}${x.time ? `<span class="evtime">${x.time}</span>` : ''}${esc(x.t)}</div>`;
@@ -1351,12 +1380,11 @@ function renderCal(){
   }
   document.getElementById('calGrid').innerHTML = html;
   document.querySelectorAll('#calGrid .cel[data-d]').forEach(c => {
-    c.onclick = () => {
-      openAdd('event');
-      document.getElementById('amDate').value = c.dataset.d;
-    };
+    c.onclick = () => selectDay(c.dataset.d);
   });
+  selectDay(selDay || todayISO());
 }
+document.getElementById('btnDayAddEv').onclick = () => { openAdd('event'); document.getElementById('amDate').value = selDay || todayISO(); };
 document.getElementById('calPrev').onclick = () => { calM--; if (calM < 0){ calM = 11; calY--; } renderCal(); };
 document.getElementById('calNext').onclick = () => { calM++; if (calM > 11){ calM = 0; calY++; } renderCal(); };
 document.getElementById('calToday').onclick = () => { const n = new Date(); calY = n.getFullYear(); calM = n.getMonth(); renderCal(); };
