@@ -234,6 +234,8 @@ table.rpt tr.sum td{font-weight:700;border-top:1px solid var(--line);background:
 .rm-main{flex:1;min-width:0}
 .rm-text{width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);padding:6px 9px;font-size:13px;color:var(--ink);background:var(--card)}
 .rm-text:focus{outline:0;border-color:var(--blue)}
+.rm-note{width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);padding:6px 9px;font-size:12px;color:var(--sub);background:var(--card);margin-top:5px;resize:vertical;min-height:34px;font-family:inherit;line-height:1.5}
+.rm-note:focus{outline:0;border-color:var(--blue)}
 .rm-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--ink-3);margin-top:4px}
 .rm-day{width:58px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-size:12px;text-align:right;background:var(--card);color:var(--ink)}
 .rm-prev{color:var(--green);font-weight:600}
@@ -1236,7 +1238,7 @@ function toggleRecur(id){
       return;
     }
     const rid = uid();
-    ST.recurring.push({ id:rid, text:t.text, cat:t.cat, day, lastYM:t.due.slice(0, 7) });
+    ST.recurring.push({ id:rid, text:t.text, note:t.note || '', cat:t.cat, day, lastYM:t.due.slice(0, 7) });
     t.recurId = rid;
     save('recurring'); save('todos');
     fileSt(`已設「${t.text}」每月 ${day} 號循環`
@@ -1274,6 +1276,7 @@ function renderRecurMgr(){
           ${dupExact ? '<span class="rm-dup">與其他條完全重複</span>' : ''}
           ${dupText ? '<span class="rm-dup2">同名、不同號數</span>' : ''}
         </div>
+        <textarea class="rm-note" rows="1" placeholder="備註（可留空；月份可用 {M} 變數）">${esc(r.note || '')}</textarea>
       </div>
       <button class="rm-del" title="刪除這條循環">×</button>
     </div>`;
@@ -1291,6 +1294,11 @@ function renderRecurMgr(){
       const v = Math.max(1, Math.min(31, Number(e.target.value) || 1));
       r.day = v; e.target.value = v;
       save('recurring'); renderRecurMgr(); fileSt('已改循環號數');
+    };
+    const noteEl = row.querySelector('.rm-note');
+    if (noteEl) noteEl.onchange = e => {
+      r.note = e.target.value.trim();
+      save('recurring'); fileSt('已改循環備註');
     };
     row.querySelector('.rm-del').onclick = () => {
       const linked = ST.todos.filter(t => t.recurId === id).length;
@@ -1317,12 +1325,23 @@ function generateRecurring(){
   const n = new Date(), y = n.getFullYear(), m = n.getMonth() + 1;
   const ym = `${y}-${pad(m)}`;
   let touched = false, created = 0;
+  /* 一次性回填：舊循環範本沒存 note，從已產生且有備註的待辦挑最新一筆補進範本，
+     讓先前設好的循環備註也能延續（新設的循環已直接帶 note） */
+  for (const r of ST.recurring){
+    if (r.note === undefined){
+      const src = ST.todos.filter(t => t.recurId === r.id && t.note)
+        .sort((a, b) => (b.due || '').localeCompare(a.due || ''))[0];
+      r.note = src ? src.note : '';
+      touched = true;
+    }
+  }
   for (const r of ST.recurring){
     if (!r.day) continue;
     if (!r.lastYM || r.lastYM < ym){
       const due = `${y}-${pad(m)}-${pad(Math.min(r.day, daysInMonth(y, m)))}`;
       if (!ST.todos.some(t => t.recurId === r.id && t.due === due)){
-        ST.todos.push({ id:uid(), text:expandRecurText(r.text, y, m), cat:r.cat, due, done:false, recurId:r.id });
+        const nt = expandRecurText(r.note || '', y, m);
+        ST.todos.push({ id:uid(), text:expandRecurText(r.text, y, m), note:nt, cat:r.cat, due, done:false, recurId:r.id });
         created++;
       }
       r.lastYM = ym; touched = true;
