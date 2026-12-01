@@ -1335,6 +1335,19 @@ function generateRecurring(){
       touched = true;
     }
   }
+  /* 一次性回填：改版前產生的循環待辦沒有 note 欄，從其範本的備註補上（依該筆月份展開 {M}）。
+     只補 note===undefined 的（全新產生的已帶 note，即使空字串也不動），不會蓋掉你手動清空的。 */
+  let filledNote = false;
+  for (const t of ST.todos){
+    if (t.recurId && t.note === undefined){
+      const r = ST.recurring.find(x => x.id === t.recurId);
+      const ty = Number((t.due || '').slice(0, 4)) || y;
+      const tm = Number((t.due || '').slice(5, 7)) || m;
+      t.note = (r && r.note) ? expandRecurText(r.note, ty, tm) : '';
+      filledNote = true;
+    }
+  }
+  if (filledNote) save('todos');
   for (const r of ST.recurring){
     if (!r.day) continue;
     if (!r.lastYM || r.lastYM < ym){
