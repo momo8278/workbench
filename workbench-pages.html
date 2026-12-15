@@ -144,6 +144,11 @@ a:hover{text-decoration:underline}
 .c-out{background:var(--mint-soft);color:var(--mint)}
 .c-mkt{background:#fdf1dc;color:#b45309}
 .c-gen{background:var(--line-soft);color:var(--ink-2)}
+/* 項目（分類底下的子項目）：描邊中性色，不跟分類的彩色 chip 搶 */
+.chip-item{background:var(--card-warm);color:var(--ink-2);border:1px solid var(--line);font-weight:600}
+.item-bar{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}
+.item-bar .btn{padding:3px 9px;font-size:11.5px;font-weight:600}
+.item-bar .btn .n{font-weight:500;opacity:.6;margin-left:3px}
 
 /* ---------- progress ---------- */
 .bar{height:7px;border-radius:20px;background:var(--line-soft);overflow:hidden}
@@ -238,6 +243,8 @@ table.rpt tr.sum td{font-weight:700;border-top:1px solid var(--line);background:
 .rm-note:focus{outline:0;border-color:var(--blue)}
 .rm-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--ink-3);margin-top:4px}
 .rm-day{width:58px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-size:12px;text-align:right;background:var(--card);color:var(--ink)}
+.rm-item{border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-size:12px;background:var(--card);color:var(--ink)}
+.rm-item:focus,.rm-day:focus{outline:0;border-color:var(--blue)}
 .rm-prev{color:var(--green);font-weight:600}
 .rm-warn{background:var(--amber-soft);color:var(--amber);border-radius:20px;padding:1px 8px;font-weight:700}
 .rm-dup{background:var(--accent-soft);color:var(--accent);border-radius:20px;padding:1px 8px;font-weight:700}
@@ -514,6 +521,9 @@ table.rpt tr.sum td{font-weight:700;border-top:1px solid var(--line);background:
                 <option value="out">外出</option>
               </select></label>
           </div>
+          <label class="fld"><span>項目（可留空；可直接打新的）</span>
+            <input type="text" id="amItem" list="amItemList" placeholder="例：據點粉專、Google Ads">
+            <datalist id="amItemList"></datalist></label>
           <div class="fld-row" id="amTimeFld">
             <label class="fld"><span>開始時間</span>
               <input type="time" id="amTime"></label>
@@ -594,6 +604,7 @@ table.rpt tr.sum td{font-weight:700;border-top:1px solid var(--line);background:
             <button class="btn sm" id="btnRecurMgr" title="檢視／編輯／刪除所有每月循環">↻ 循環管理</button>
             <button class="btn sm ghost" id="btnClearDone" hidden style="margin-left:auto">清除已完成</button>
           </div>
+          <div class="item-bar" id="tdItemBar" hidden></div>
           <div id="todoList"></div>
         </div>
 
@@ -676,13 +687,24 @@ const K = {
   events:  'MJ_WB_EVENTS',
   recurring: 'MJ_WB_RECUR',
 };
+/* items＝該分類的預設項目下拉選項；不夠用時新增／編輯視窗可直接打新的，
+   打過的會自動被 itemOptions() 收進下拉，不必改這裡 */
 const CAT = {
-  work:{lb:'工作', cls:'c-work'},
-  mkt :{lb:'行銷', cls:'c-mkt'},
-  self:{lb:'個人', cls:'c-self'},
-  meet:{lb:'會議', cls:'c-meet'},
-  out :{lb:'外出', cls:'c-out'},
+  work:{lb:'工作', cls:'c-work', items:[]},
+  mkt :{lb:'行銷', cls:'c-mkt',  items:['據點粉專','Google Ads','銘勁會員','營業活動','廣宣&助成物','電視牆&公車','服務活動']},
+  self:{lb:'個人', cls:'c-self', items:[]},
+  meet:{lb:'會議', cls:'c-meet', items:[]},
+  out :{lb:'外出', cls:'c-out',  items:[]},
 };
+/* 某分類目前可選的項目＝預設清單 ∪ 既有資料裡用過的（含行程與循環範本） */
+function itemOptions(cat){
+  const out = [...((CAT[cat] || {}).items || [])];
+  const used = [
+    ...ST.todos, ...ST.events, ...(ST.recurring || []),
+  ].filter(x => x && x.cat === cat && x.item).map(x => x.item);
+  for (const v of used) if (!out.includes(v)) out.push(v);
+  return out;
+}
 
 let ST = { todos:[], events:[], recurring:[] };
 let calY, calM;
@@ -1129,17 +1151,46 @@ document.addEventListener('keydown', e => {
 /* =========================================================
    待辦
    ========================================================= */
+let tdItem = '';   /* 項目篩選，'' ＝全部 */
 function renderTodos(){
   const showDone = document.getElementById('btnTdShowDone').classList.contains('on');
-  const list = ST.todos
-    .filter(t => showDone || !t.done)
+  const base = ST.todos.filter(t => showDone || !t.done);
+  renderItemBar(base);
+  const list = base
+    .filter(t => !tdItem || (t.item || '') === tdItem)
     .sort((a,b) => (a.done - b.done) || ((a.due||'9999') > (b.due||'9999') ? 1 : -1));
   const open = ST.todos.filter(t => !t.done).length;
-  document.getElementById('todoCnt').textContent = `未完成 ${open} / 共 ${ST.todos.length}`;
+  document.getElementById('todoCnt').textContent = `未完成 ${open} / 共 ${ST.todos.length}`
+    + (tdItem ? `　·　${tdItem} ${list.length} 筆` : '');
   document.getElementById('todoList').innerHTML = list.length
     ? '<div class="rows">' + list.map(t => todoRow(t)).join('') + '</div>'
-    : '<div class="empty">目前沒有待辦</div>';
+    : `<div class="empty">${tdItem ? '這個項目下沒有待辦' : '目前沒有待辦'}</div>`;
   bindTodoRows('#todoList');
+}
+/* 項目篩選列：只列目前清單裡真的用到的項目，沒有項目時整列不出現 */
+function renderItemBar(base){
+  const bar = document.getElementById('tdItemBar');
+  const cnt = {};
+  base.forEach(t => { if (t.item) cnt[t.item] = (cnt[t.item] || 0) + 1; });
+  const names = Object.keys(cnt);
+  if (!names.length){ bar.hidden = true; bar.innerHTML = ''; tdItem = ''; return; }
+  /* 預設清單的順序優先，臨時打的排後面 */
+  const pref = [];
+  Object.keys(CAT).forEach(k => (CAT[k].items || []).forEach(v => { if (!pref.includes(v)) pref.push(v); }));
+  names.sort((a,b) => {
+    const ia = pref.indexOf(a), ib = pref.indexOf(b);
+    if (ia >= 0 && ib >= 0) return ia - ib;
+    if (ia >= 0) return -1;
+    if (ib >= 0) return 1;
+    return a.localeCompare(b, 'zh-Hant');
+  });
+  if (tdItem && !names.includes(tdItem)) tdItem = '';
+  bar.hidden = false;
+  bar.innerHTML = `<button class="btn${tdItem ? '' : ' on'}" data-it="">全部<span class="n">${base.length}</span></button>`
+    + names.map(v => `<button class="btn${tdItem === v ? ' on' : ''}" data-it="${esc(v)}">${esc(v)}<span class="n">${cnt[v]}</span></button>`).join('');
+  bar.querySelectorAll('button').forEach(b => {
+    b.onclick = () => { tdItem = b.dataset.it; renderTodos(); };
+  });
 }
 function dueBadge(due){
   if (!due) return '';
@@ -1156,13 +1207,16 @@ function evTime(e){
   if (!e.time) return '';
   return e.timeEnd ? `${e.time}–${e.timeEnd}` : e.time;
 }
+const itemChip = v => v ? `<span class="chip chip-item">${esc(v)}</span>` : '';
+/* 週報表格的「分類／項目」儲存格：項目放第二行 */
+const catCell = (c, item) => c.lb + (item ? `<div style="font-size:11px;color:#8a857c;margin-top:2px">${esc(item)}</div>` : '');
 function todoRow(t){
   const c = CAT[t.cat] || CAT.work;
   const isRecur = t.recurId && ST.recurring.some(r => r.id === t.recurId);
   return `<div class="row ${t.done ? 'done' : ''}" data-id="${t.id}">
     <input type="checkbox" class="ck" ${t.done ? 'checked' : ''}>
     <div class="bd"><div class="tt">${esc(t.text)}</div>
-      <div class="mt"><span class="chip ${c.cls}">${c.lb}</span>${t.done ? doneDate(t.due) : dueBadge(t.due)}${isRecur ? '<span class="recur-tag">↻ 每月循環</span>' : ''}</div>
+      <div class="mt"><span class="chip ${c.cls}">${c.lb}</span>${itemChip(t.item)}${t.done ? doneDate(t.due) : dueBadge(t.due)}${isRecur ? '<span class="recur-tag">↻ 每月循環</span>' : ''}</div>
       ${t.note ? `<div class="tnote">${esc(t.note)}</div>` : ''}</div>
     <button class="rc${isRecur ? ' on' : ''}" title="${isRecur ? '取消每月循環' : '設為每月循環'}">↻</button>
     <button class="ed" title="編輯">✎</button>
@@ -1238,7 +1292,7 @@ function toggleRecur(id){
       return;
     }
     const rid = uid();
-    ST.recurring.push({ id:rid, text:t.text, note:t.note || '', cat:t.cat, day, lastYM:t.due.slice(0, 7) });
+    ST.recurring.push({ id:rid, text:t.text, note:t.note || '', cat:t.cat, item:t.item || '', day, lastYM:t.due.slice(0, 7) });
     t.recurId = rid;
     save('recurring'); save('todos');
     fileSt(`已設「${t.text}」每月 ${day} 號循環`
@@ -1271,6 +1325,7 @@ function renderRecurMgr(){
         <input type="text" class="rm-text" value="${esc(r.text || '')}">
         <div class="rm-meta">
           每月 <input type="number" class="rm-day" min="1" max="31" value="${Number(r.day) || 1}"> 號
+          <input type="text" class="rm-item" list="amItemList" placeholder="項目（可留空）" value="${esc(r.item || '')}" style="width:140px">
           ${hasMonthVar(r.text) ? `<span class="rm-prev">本月會產生：${esc(preview)}</span>` : ''}
           ${stale ? '<span class="rm-warn">標題寫死月份，不會自動更新</span>' : ''}
           ${dupExact ? '<span class="rm-dup">與其他條完全重複</span>' : ''}
@@ -1295,6 +1350,14 @@ function renderRecurMgr(){
       r.day = v; e.target.value = v;
       save('recurring'); renderRecurMgr(); fileSt('已改循環號數');
     };
+    const itemEl = row.querySelector('.rm-item');
+    if (itemEl){
+      itemEl.onfocus = () => fillItemList(r.cat || 'work');
+      itemEl.onchange = e => {
+        r.item = e.target.value.trim();
+        save('recurring'); fileSt('已改循環項目');
+      };
+    }
     const noteEl = row.querySelector('.rm-note');
     if (noteEl) noteEl.onchange = e => {
       r.note = e.target.value.trim();
@@ -1334,6 +1397,13 @@ function generateRecurring(){
       r.note = src ? src.note : '';
       touched = true;
     }
+    /* 同理回填項目：舊範本沒 item，從它產生過、有填項目的待辦挑最新一筆 */
+    if (r.item === undefined){
+      const src = ST.todos.filter(t => t.recurId === r.id && t.item)
+        .sort((a, b) => (b.due || '').localeCompare(a.due || ''))[0];
+      r.item = src ? src.item : '';
+      touched = true;
+    }
   }
   /* 一次性回填：改版前產生的循環待辦沒有 note 欄，從其範本的備註補上（依該筆月份展開 {M}）。
      只補 note===undefined 的（全新產生的已帶 note，即使空字串也不動），不會蓋掉你手動清空的。 */
@@ -1354,7 +1424,7 @@ function generateRecurring(){
       const due = `${y}-${pad(m)}-${pad(Math.min(r.day, daysInMonth(y, m)))}`;
       if (!ST.todos.some(t => t.recurId === r.id && t.due === due)){
         const nt = expandRecurText(r.note || '', y, m);
-        ST.todos.push({ id:uid(), text:expandRecurText(r.text, y, m), note:nt, cat:r.cat, due, done:false, recurId:r.id });
+        ST.todos.push({ id:uid(), text:expandRecurText(r.text, y, m), note:nt, cat:r.cat, item:r.item || '', due, done:false, recurId:r.id });
         created++;
       }
       r.lastYM = ym; touched = true;
@@ -1380,7 +1450,7 @@ function renderEvents(){
         return `<div class="row ${e.done ? 'done' : ''}" data-id="${e.id}">
           <input type="checkbox" class="ck" ${e.done ? 'checked' : ''}>
           <div class="bd"><div class="tt">${esc(e.text)}</div>
-            <div class="mt"><span class="chip ${c.cls}">${c.lb}</span><span class="${e.done ? 'done-dt' : 'open-dt'}">${e.date}（${WD[new Date(e.date+'T00:00:00').getDay()]}）${evTime(e) ? ' ' + evTime(e) : ''}</span></div></div>
+            <div class="mt"><span class="chip ${c.cls}">${c.lb}</span>${itemChip(e.item)}<span class="${e.done ? 'done-dt' : 'open-dt'}">${e.date}（${WD[new Date(e.date+'T00:00:00').getDay()]}）${evTime(e) ? ' ' + evTime(e) : ''}</span></div></div>
           <button class="x" title="刪除">×</button></div>`;
       }).join('') + '</div>'
     : '<div class="empty">還沒有行程</div>';
@@ -1430,8 +1500,15 @@ function openAdd(mode){
   document.getElementById('amTimeEnd').value = '';
   document.getElementById('amNote').value = '';
   document.getElementById('amCat').value = 'work';
+  document.getElementById('amItem').value = '';
+  fillItemList('work');
   document.getElementById('addModal').hidden = false;
   setTimeout(() => document.getElementById('amText').focus(), 30);
+}
+/* 項目下拉隨分類走：選了行銷才會出現行銷的那幾項 */
+function fillItemList(cat){
+  document.getElementById('amItemList').innerHTML =
+    itemOptions(cat).map(v => `<option value="${esc(v)}">`).join('');
 }
 function openTodoEdit(id){
   const t = ST.todos.find(x => x.id === id);
@@ -1448,6 +1525,8 @@ function openTodoEdit(id){
   document.getElementById('amDate').value = t.due || '';
   document.getElementById('amNote').value = t.note || '';
   document.getElementById('amCat').value = t.cat || 'work';
+  fillItemList(t.cat || 'work');
+  document.getElementById('amItem').value = t.item || '';
   document.getElementById('addModal').hidden = false;
   setTimeout(() => document.getElementById('amText').focus(), 30);
 }
@@ -1456,29 +1535,31 @@ function submitAdd(){
   const text = document.getElementById('amText').value.trim();
   const date = document.getElementById('amDate').value;
   const cat  = document.getElementById('amCat').value;
+  const item = document.getElementById('amItem').value.trim();
   const note = document.getElementById('amNote').value.trim();
   if (!text) { document.getElementById('amText').focus(); return; }
   if (amMode === 'todo' && amEditId){
     const t = ST.todos.find(x => x.id === amEditId);
-    if (t) { t.text = text; t.due = date || ''; t.cat = cat; t.note = note; }
+    if (t) { t.text = text; t.due = date || ''; t.cat = cat; t.item = item; t.note = note; }
     save('todos'); renderTodos(); renderHome(); renderCal();
     closeAdd(); return;
   }
   if (amMode === 'todo'){
-    ST.todos.push({ id:uid(), text, due:date || '', cat, done:false, note });
+    ST.todos.push({ id:uid(), text, due:date || '', cat, item, done:false, note });
     save('todos'); renderTodos(); renderHome(); renderCal();
   } else {
     if (!date) { alert('行程日期要填'); return; }
     const time = document.getElementById('amTime').value;
     const timeEnd = document.getElementById('amTimeEnd').value;
     if (time && timeEnd && timeEnd < time) { alert('結束時間不能早於開始時間'); return; }
-    ST.events.push({ id:uid(), text, date, time, timeEnd, cat, done:false });
+    ST.events.push({ id:uid(), text, date, time, timeEnd, cat, item, done:false });
     save('events'); renderEvents(); renderCal(); renderHome();
   }
   closeAdd();
 }
 document.getElementById('btnAddTodo').onclick = () => openAdd('todo');
 document.getElementById('btnAddEv').onclick   = () => openAdd('event');
+document.getElementById('amCat').addEventListener('change', e => fillItemList(e.target.value));
 document.getElementById('amCancel').onclick = closeAdd;
 document.getElementById('amOk').onclick = submitAdd;
 document.getElementById('amText').addEventListener('keydown', e => { if (e.key === 'Enter') submitAdd(); });
@@ -1849,7 +1930,7 @@ function renderHome(){
         const d = daysBetween(e.date, todayISO());
         return `<div class="row${e.done ? ' done' : ''}"><div class="bd">
           <div class="tt">${esc(e.text)}</div>
-          <div class="mt"><span class="chip ${c.cls}">${c.lb}</span><span>${fmtMD(e.date)}（${WD[new Date(e.date+'T00:00:00').getDay()]}）${evTime(e) ? ' ' + evTime(e) : ''}${e.done ? ' · 已完成' : d === 0 ? ' · 今天' : d === 1 ? ' · 明天' : ''}</span></div>
+          <div class="mt"><span class="chip ${c.cls}">${c.lb}</span>${itemChip(e.item)}<span>${fmtMD(e.date)}（${WD[new Date(e.date+'T00:00:00').getDay()]}）${evTime(e) ? ' ' + evTime(e) : ''}${e.done ? ' · 已完成' : d === 0 ? ' · 今天' : d === 1 ? ' · 明天' : ''}</span></div>
         </div></div>`;
       }).join('') + '</div>'
     : '<div class="empty">未來兩週沒有行程</div>';
@@ -2037,18 +2118,18 @@ function buildHTMLReport(){
       L.push(`<div class="kpi" style="--ac:${soonCnt?'#a97e2e':'#8a857c'}"><div class="kl">3 天內到期</div><div class="kv">${soonCnt||'—'}</div><div class="ks">含今天</div></div>`);
       L.push(`<div class="kpi" style="--ac:#4f7a5b"><div class="kl">已完成</div><div class="kv">${doneTodos.length||'—'}</div><div class="ks">完成率 ${ST.todos.length?Math.round(doneTodos.length/ST.todos.length*100)+'%':'—'}</div></div>`);
       L.push('</div>');
-      L.push('<table class="dt"><thead><tr><th class="tl" style="width:52%">待辦內容</th><th style="width:12%">分類</th><th style="width:16%">到期日</th><th style="width:20%">狀態</th></tr></thead><tbody>');
+      L.push('<table class="dt"><thead><tr><th class="tl" style="width:52%">待辦內容</th><th style="width:12%">分類／項目</th><th style="width:16%">到期日</th><th style="width:20%">狀態</th></tr></thead><tbody>');
       const openShow = openTodos.slice(0,10);
       const doneShow = doneTodos.slice().sort((a,b)=>(b.due||'').localeCompare(a.due||'')).slice(0,8);
       for (const t of openShow){
         const c = CAT[t.cat] || CAT.work;
         const nt = t.note ? `<div class="rnote">${esc(t.note)}</div>` : '';
-        L.push(`<tr><td class="tl${t.note?' hasnote':''}" contenteditable="true"><div>${esc(t.text)}</div>${nt}</td><td>${c.lb}</td><td>${t.due||'—'}</td><td>${todoSt(t)}</td></tr>`);
+        L.push(`<tr><td class="tl${t.note?' hasnote':''}" contenteditable="true"><div>${esc(t.text)}</div>${nt}</td><td>${catCell(c, t.item)}</td><td>${t.due||'—'}</td><td>${todoSt(t)}</td></tr>`);
       }
       for (const t of doneShow){
         const c = CAT[t.cat] || CAT.work;
         const nt = t.note ? `<div class="rnote" style="text-decoration:none">${esc(t.note)}</div>` : '';
-        L.push(`<tr><td class="tl${t.note?' hasnote':''}" contenteditable="true" style="text-decoration:line-through;color:#8a857c"><div>${esc(t.text)}</div>${nt}</td><td>${c.lb}</td><td>${t.due||'—'}</td><td><span class="st" style="background:var(--good-bg);color:var(--good-tx)">✓ 已完成</span></td></tr>`);
+        L.push(`<tr><td class="tl${t.note?' hasnote':''}" contenteditable="true" style="text-decoration:line-through;color:#8a857c"><div>${esc(t.text)}</div>${nt}</td><td>${catCell(c, t.item)}</td><td>${t.due||'—'}</td><td><span class="st" style="background:var(--good-bg);color:var(--good-tx)">✓ 已完成</span></td></tr>`);
       }
       if (!openShow.length && !doneShow.length) L.push('<tr><td colspan="4" class="no-data">目前沒有待辦</td></tr>');
       L.push('</tbody></table>');
@@ -2061,7 +2142,7 @@ function buildHTMLReport(){
     if (pg.key === 'event'){
       L.push(`<div class="slide-header"><div><div class="eyebrow">近期行程 · Schedule</div><h2 class="slide-title">行程 ── 前一週 ~ 未來兩週</h2></div><span class="page-tag">${pgTag(n)}</span></div>`);
       L.push('<div class="content-area">');
-      L.push('<table class="dt"><thead><tr><th class="tl" style="width:16%">日期</th><th style="width:8%">星期</th><th style="width:12%">分類</th><th class="tl">行程內容</th></tr></thead><tbody>');
+      L.push('<table class="dt"><thead><tr><th class="tl" style="width:16%">日期</th><th style="width:8%">星期</th><th style="width:12%">分類／項目</th><th class="tl">行程內容</th></tr></thead><tbody>');
       for (const e of upcoming.slice(0,16)){
         const c = CAT[e.cat] || CAT.work;
         const d = daysBetween(e.date, todayISO());
@@ -2071,7 +2152,7 @@ function buildHTMLReport(){
           : d === 1 ? ' <span class="st st-doing">明天</span>'
           : d < 0 ? ` <span class="st st-todo">${-d} 天前</span>` : '';
         const tdSty = e.done ? ' style="text-decoration:line-through;color:#8a857c"' : '';
-        L.push(`<tr><td class="tl">${e.date}${evTime(e) ? ' ' + evTime(e) : ''}</td><td>${w}</td><td>${c.lb}</td><td class="tl" contenteditable="true"${tdSty}>${esc(e.text)}${tagTx}</td></tr>`);
+        L.push(`<tr><td class="tl">${e.date}${evTime(e) ? ' ' + evTime(e) : ''}</td><td>${w}</td><td>${catCell(c, e.item)}</td><td class="tl" contenteditable="true"${tdSty}>${esc(e.text)}${tagTx}</td></tr>`);
       }
       L.push('</tbody></table>');
       if (upcoming.length > 16) L.push(`<p class="note">※ 前一週~未來兩週共 ${upcoming.length} 個行程，本頁列前 16 筆。</p>`);
