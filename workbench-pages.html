@@ -86,6 +86,21 @@ a:hover{text-decoration:underline}
 .main{flex:1;min-width:0;padding:26px 30px 60px;max-width:1240px}
 .main.wide{max-width:1860px}   /* 專案進度頁用滿版，卡片才排得下 4 欄 */
 
+/* ---------- 績效成果 ---------- */
+.pf{margin-bottom:14px}
+.pf-yr{font-size:13px;font-weight:700;color:var(--ink-2);margin:4px 2px 8px}
+.pf-txt{background:var(--card-warm);border-radius:var(--radius-sm);padding:12px 14px;margin:4px 0 10px}
+.pf-txt p{margin:0 0 8px;white-space:pre-wrap}
+.pf summary{cursor:pointer;color:var(--ink-2);font-size:13px}
+.pf h3{font-size:13px;margin:14px 0 4px}
+.pf p,.pf ul{margin:4px 0;font-size:13px}
+.pf .pf-txt p{font-size:14px;margin-bottom:8px}
+.pf ul{padding-left:20px}
+.pf-tw{overflow-x:auto}
+.pf table{border-collapse:collapse;font-size:13px;width:100%}
+.pf th,.pf td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.pf th{color:var(--ink-3);font-weight:500}
+
 /* ---------- 側欄收合 ---------- */
 .side{transition:margin-left .22s ease}
 .nav-collapse{border:0;background:transparent;padding:4px;border-radius:7px;color:var(--ink-3);flex:0 0 auto;cursor:pointer}
@@ -477,6 +492,8 @@ table.rpt tr.sum td{font-weight:700;border-top:1px solid var(--line);background:
       <svg viewBox="0 0 24 24"><path d="M9 5h11"/><path d="M9 12h11"/><path d="M9 19h11"/><path d="m3 5 2 2 2-3"/><path d="m3 12 2 2 2-3"/><path d="m3 19 2 2 2-3"/></svg>待辦與行程</button>
     <button class="navbtn" data-go="goal">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg>專案進度</button>
+    <button class="navbtn" data-go="perf">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="6"/><path d="m8.5 14-1.5 7 5-3 5 3-1.5-7"/></svg>績效成果</button>
 
     <div class="side-foot">
       <button id="btnReport" style="border-color:var(--ink);color:var(--ink);font-weight:700">產出 HTML 週報</button>
@@ -620,6 +637,21 @@ table.rpt tr.sum td{font-weight:700;border-top:1px solid var(--line);background:
       </div>
     </section>
 
+    <!-- ============ 績效成果 ============ -->
+    <section class="page" id="p-perf">
+      <div class="hd">
+        <div>
+          <h1>績效成果</h1>
+          <div class="dt">讀資料夾裡的績效成果紀錄.md，由 Claude 維護，這裡只讀</div>
+        </div>
+      </div>
+      <div class="prj-toolbar">
+        <button class="btn sm" id="btnReloadPerf">重讀檔案</button>
+        <span style="font-size:11.5px;color:var(--ink-3)" id="perfSrc"></span>
+      </div>
+      <div id="perfList"></div>
+    </section>
+
     <!-- ============ 目標與專案 ============ -->
     <section class="page" id="p-goal">
       <div class="hd">
@@ -715,10 +747,12 @@ let calY, calM;
    連結資料夾後，夾內兩個檔各有各的寫入者，互不覆寫：
      workbench-data.json  待辦／行程／長期目標——只有這個頁面會寫
      projects.md          專案進度＋進展明細——由 Claude 維護，這裡只讀
+     績效成果紀錄.md       績效成果——由 Claude 維護，這裡只讀
    ========================================================= */
 const FS_OK = typeof window.showDirectoryPicker === 'function';
 const F_DATA = 'workbench-data.json';
 const F_PRJ  = 'projects.md';
+const F_PERF = '績效成果紀錄.md';
 let dirHandle = null;
 let writeTimer = null;
 let lastWrite = '';
@@ -1099,13 +1133,14 @@ function money(n){
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- nav ---------- */
-const PAGES = ['home','todo','goal'];
+const PAGES = ['home','todo','goal','perf'];
 function go(p){
   document.querySelectorAll('.page').forEach(el => el.classList.toggle('on', el.id === 'p-'+p));
   document.querySelectorAll('.navbtn').forEach(b => b.classList.toggle('on', b.dataset.go === p));
   document.querySelector('.main').classList.toggle('wide', p === 'goal' || p === 'home');
   location.hash = p;
   window.scrollTo(0,0);
+  if (p === 'perf') loadPerf();
 }
 document.querySelectorAll('.navbtn').forEach(b => b.onclick = () => { go(b.dataset.go); if (window.innerWidth <= 820) setNav(true); });
 
@@ -2321,7 +2356,81 @@ document.getElementById('btnReport').onclick = () => {
   }
 };
 
+/* =========================================================
+   績效成果（只讀）
+   格式：## 年度 → ### 成果 → **小標** ＋ 內文；
+   小標「可直接貼的文字」會獨立顯示並附複製鈕，其餘收合。
+   ========================================================= */
+const perfInline = s => esc(s)
+  .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+  .replace(/`(.+?)`/g, '<code>$1</code>');
+function perfBlocks(lines){
+  let h = '';
+  for (let i = 0; i < lines.length; i++){
+    const ln = lines[i].trim();
+    if (!ln) continue;
+    if (ln[0] === '|'){
+      const rows = [];
+      while (i < lines.length && lines[i].trim()[0] === '|') rows.push(lines[i++].trim());
+      i--;
+      const cells = r => r.replace(/^\||\|$/g, '').split('|').map(c => perfInline(c.trim()));
+      h += '<div class="pf-tw"><table><thead><tr>' + cells(rows[0]).map(c => `<th>${c}</th>`).join('') + '</tr></thead><tbody>'
+        + rows.slice(2).map(r => '<tr>' + cells(r).map(c => `<td>${c}</td>`).join('') + '</tr>').join('') + '</tbody></table></div>';
+    } else if (/^- /.test(ln)){
+      h += '<ul>';
+      while (i < lines.length && /^\s*- /.test(lines[i])) h += `<li>${perfInline(lines[i++].trim().slice(2))}</li>`;
+      i--;
+      h += '</ul>';
+    } else h += `<p>${perfInline(ln)}</p>`;
+  }
+  return h;
+}
+function renderPerf(txt){
+  let year = '', item = null, sec = null;
+  const items = [];
+  for (const ln of txt.split(/\r?\n/)){
+    let m;
+    if (m = ln.match(/^## (.+)/)){ year = m[1].trim(); item = null; }
+    else if (m = ln.match(/^### (.+)/)){ item = { year, name:m[1].trim(), date:'', secs:[] }; items.push(item); sec = null; }
+    else if (!item) continue;
+    else if (m = ln.match(/^記錄日期：(.+)/)) item.date = m[1].trim();
+    else if (m = ln.match(/^\*\*([^*]+)\*\*\s*$/)){ sec = { t:m[1], lines:[] }; item.secs.push(sec); }
+    else if (sec) sec.lines.push(ln);
+  }
+  let last = null;
+  document.getElementById('perfList').innerHTML = items.map(it => {
+    const paste = it.secs.find(x => x.t === '可直接貼的文字');
+    const rest = it.secs.filter(x => x !== paste);
+    const text = paste ? paste.lines.join('\n').trim() : '';
+    const yr = it.year !== last ? `<div class="pf-yr">${esc(last = it.year)}</div>` : '';
+    return `${yr}<div class="card pf"><h2>${esc(it.name)} <span class="r">${esc(it.date)}</span></h2>
+      ${text ? `<div class="pf-txt"><p>${esc(text)}</p><button class="btn sm pf-copy">複製文字</button></div>` : ''}
+      ${rest.length ? `<details><summary>依據與待補</summary>${rest.map(x => `<h3>${esc(x.t)}</h3>${perfBlocks(x.lines)}`).join('')}</details>` : ''}</div>`;
+  }).join('') || '<div class="card">檔案裡還沒有紀錄</div>';
+  return items.length;
+}
+async function loadPerf(){
+  const src = document.getElementById('perfSrc'), list = document.getElementById('perfList');
+  if (!dirHandle){ list.innerHTML = '<div class="card">連結 OneDrive 資料夾後才看得到</div>'; src.textContent = ''; return; }
+  try {
+    const f = await (await dirHandle.getFileHandle(F_PERF)).getFile();
+    const n = renderPerf(await f.text());
+    src.textContent = `${n} 筆 · 檔案時間 ${new Date(f.lastModified).toLocaleString('zh-TW',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}`;
+  } catch(e){
+    list.innerHTML = `<div class="card">讀不到 ${F_PERF}</div>`; src.textContent = '';
+  }
+}
+document.getElementById('btnReloadPerf').onclick = loadPerf;
+document.getElementById('perfList').onclick = async e => {
+  const b = e.target.closest('.pf-copy');
+  if (!b) return;
+  try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = '已複製'; }
+  catch(err){ b.textContent = '複製失敗，請手動選取'; }
+  setTimeout(() => { b.textContent = '複製文字'; }, 1500);
+};
+
 function renderAllLocal(){
+  if (location.hash === '#perf') loadPerf();
   renderTodos(); renderEvents(); renderCal(); renderPrjs(); renderHome();
 }
 
