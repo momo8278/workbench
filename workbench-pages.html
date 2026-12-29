@@ -1291,7 +1291,8 @@ document.getElementById('btnClearDone').onclick = () => {
 
 /* ---------- 每月循環 ----------
    設某待辦為「每月循環」＝建一筆範本（內容/分類/每月第幾號），之後每次開頁
-   generateRecurring() 會把本月該建而未建的自動補上（依到期日的號數）。 */
+   generateRecurring() 會把本月該建而未建的自動補上（依到期日的號數）；
+   每月最後 7 天連下個月的一起建，月初連假前就看得到。 */
 const daysInMonth = (y, m) => new Date(y, m, 0).getDate();   // m 用 1-12
 
 /* 標題裡的月份變數：{M} 當月、{M+1} 下月、{M-1} 上月（跨年自動進位）。
@@ -1421,7 +1422,8 @@ document.getElementById('recurModal').onclick = e => {
 function generateRecurring(){
   if (!Array.isArray(ST.recurring) || !ST.recurring.length) return;
   const n = new Date(), y = n.getFullYear(), m = n.getMonth() + 1;
-  const ym = `${y}-${pad(m)}`;
+  const months = [[y, m]];
+  if (n.getDate() > daysInMonth(y, m) - 7) months.push(m === 12 ? [y + 1, 1] : [y, m + 1]);
   let touched = false, created = 0;
   /* 一次性回填：舊循環範本沒存 note，從已產生且有備註的待辦挑最新一筆補進範本，
      讓先前設好的循環備註也能延續（新設的循環已直接帶 note） */
@@ -1455,11 +1457,13 @@ function generateRecurring(){
   if (filledNote) save('todos');
   for (const r of ST.recurring){
     if (!r.day) continue;
-    if (!r.lastYM || r.lastYM < ym){
-      const due = `${y}-${pad(m)}-${pad(Math.min(r.day, daysInMonth(y, m)))}`;
+    for (const [gy, gm] of months){
+      const ym = `${gy}-${pad(gm)}`;
+      if (r.lastYM && r.lastYM >= ym) continue;
+      const due = `${ym}-${pad(Math.min(r.day, daysInMonth(gy, gm)))}`;
       if (!ST.todos.some(t => t.recurId === r.id && t.due === due)){
-        const nt = expandRecurText(r.note || '', y, m);
-        ST.todos.push({ id:uid(), text:expandRecurText(r.text, y, m), note:nt, cat:r.cat, item:r.item || '', due, done:false, recurId:r.id });
+        const nt = expandRecurText(r.note || '', gy, gm);
+        ST.todos.push({ id:uid(), text:expandRecurText(r.text, gy, gm), note:nt, cat:r.cat, item:r.item || '', due, done:false, recurId:r.id });
         created++;
       }
       r.lastYM = ym; touched = true;
