@@ -93,6 +93,15 @@ a:hover{text-decoration:underline}
 .pf-txt p{margin:0 0 8px;white-space:pre-wrap}
 .pf summary{cursor:pointer;color:var(--ink-2);font-size:13px}
 .pf h3{font-size:13px;margin:14px 0 4px}
+/* 依據與待補裡的小標題：輪替配色＋左緣色條，相鄰段落才分得開 */
+.pf details h3{margin:16px 0 6px;padding-left:9px;border-left:3px solid currentColor;line-height:1.6}
+.pf details h3:first-of-type{margin-top:10px}
+.pf details h3:nth-of-type(6n+1){color:var(--blue)}
+.pf details h3:nth-of-type(6n+2){color:var(--peach)}
+.pf details h3:nth-of-type(6n+3){color:var(--mint)}
+.pf details h3:nth-of-type(6n+4){color:var(--amber)}
+.pf details h3:nth-of-type(6n+5){color:var(--purple)}
+.pf details h3:nth-of-type(6n+6){color:var(--green)}
 .pf p,.pf ul{margin:4px 0;font-size:13px}
 .pf .pf-txt p{font-size:14px;margin-bottom:8px}
 .pf ul{padding-left:20px}
